@@ -226,6 +226,22 @@
       transition:width .65s ease;
     }
 
+    /* ── Face photo ── */
+    #faceClickArea{cursor:pointer;}
+    #cameraHint{opacity:0;transition:opacity .2s;pointer-events:none;}
+    #faceClickArea:hover ~ #cameraHint,
+    #faceClickArea:focus ~ #cameraHint{opacity:1;}
+    .face-btn-wrap{
+      display:flex;justify-content:center;gap:.6rem;
+      margin-top:.6rem;flex-wrap:wrap;
+    }
+    .face-btn{
+      font-size:.78rem;color:var(--sub);background:rgba(0,0,0,.06);
+      border:none;border-radius:50px;padding:.3rem .9rem;
+      cursor:pointer;transition:background .2s;
+    }
+    .face-btn:hover{background:rgba(0,0,0,.12);}
+
     /* ── Level-up overlay ── */
     .lvl-overlay{
       position:fixed;inset:0;display:flex;align-items:center;
@@ -319,6 +335,11 @@
         <!-- Mushroom SVG -->
         <svg id="msvg" width="160" height="200" viewBox="0 0 160 200"
              xmlns="http://www.w3.org/2000/svg" style="display:block;overflow:visible;">
+          <defs>
+            <clipPath id="faceClip">
+              <circle cx="80" cy="162" r="23"/>
+            </clipPath>
+          </defs>
           <!-- Ground patch -->
           <ellipse cx="80" cy="188" rx="48" ry="7" fill="#a8c880" opacity=".45"/>
           <!-- Stem shadow -->
@@ -349,12 +370,33 @@
           <!-- Smile -->
           <path d="M72,164 Q80,172 88,164"
                 stroke="#7a4a2a" stroke-width="2.8" fill="none" stroke-linecap="round"/>
-          <!-- Blush -->
-          <ellipse cx="59" cy="161" rx="8" ry="5" fill="#ffb0b0" opacity=".45"/>
-          <ellipse cx="101" cy="161" rx="8" ry="5" fill="#ffb0b0" opacity=".45"/>
+          <!-- Blush (shown over photo too) -->
+          <ellipse cx="59" cy="161" rx="8" ry="5" fill="#ffb0b0" opacity=".45" id="blush1"/>
+          <ellipse cx="101" cy="161" rx="8" ry="5" fill="#ffb0b0" opacity=".45" id="blush2"/>
+          <!-- Face photo (hidden until uploaded) -->
+          <image id="faceImg" x="57" y="139" width="46" height="46"
+                 clip-path="url(#faceClip)" preserveAspectRatio="xMidYMid slice"
+                 style="display:none"/>
+          <circle cx="80" cy="162" r="23" fill="none"
+                  stroke="rgba(255,255,255,.55)" stroke-width="2.5"
+                  id="faceBorder" style="display:none"/>
+          <!-- Clickable area for photo upload -->
+          <circle id="faceClickArea" cx="80" cy="162" r="23" fill="transparent"/>
+          <!-- Camera hint overlay -->
+          <g id="cameraHint">
+            <circle cx="80" cy="162" r="23" fill="rgba(0,0,0,.38)"/>
+            <text x="80" y="157" text-anchor="middle" font-size="14" fill="white">📷</text>
+            <text x="80" y="172" text-anchor="middle" font-size="7" fill="white" font-family="sans-serif">タップして変更</text>
+          </g>
         </svg>
       </div>
     </div><!-- /mush-stage -->
+
+    <div class="face-btn-wrap">
+      <button class="face-btn" id="btnFaceUpload">📷 顔写真をセット</button>
+      <button class="face-btn" id="btnFaceRemove" style="display:none">✕ 写真を削除</button>
+    </div>
+    <input type="file" id="faceInput" accept="image/*" style="display:none"/>
 
     <div class="prog-wrap">
       <div class="prog-lbl" id="progLbl">次の称号まであと 5 回 🛁</div>
@@ -428,6 +470,10 @@ function monthHearts(){
 }
 function streak(){
   let s=0, d=new Date();
+  // 今日未チェックなら昨日から遡る
+  if(!hasDay(d.getFullYear(),d.getMonth(),d.getDate())){
+    d.setDate(d.getDate()-1);
+  }
   while(true){
     if(hasDay(d.getFullYear(),d.getMonth(),d.getDate())){ s++; d.setDate(d.getDate()-1); }
     else break;
@@ -526,7 +572,7 @@ function updateMushroom(){
     const pct=Math.min(100,cur/need*100);
     document.getElementById('progBar').style.width=pct+'%';
     document.getElementById('progLbl').textContent=
-      `「${TITLES[ni].title}」まであと ${TITLES[ni].min-h} 回 🛁`;
+      `次の称号まであと ${TITLES[ni].min-h} 回 🔒`;
   } else {
     document.getElementById('progBar').style.width='100%';
     document.getElementById('progLbl').textContent='最高称号達成！おめでとうございます 🎉';
@@ -633,6 +679,59 @@ document.getElementById('btnNext').addEventListener('click',()=>{
 });
 
 /* ═══════════════════════════════════════
+   FACE PHOTO
+═══════════════════════════════════════ */
+function applyFacePhoto(dataUrl){
+  const img    = document.getElementById('faceImg');
+  const border = document.getElementById('faceBorder');
+  const removeBtn = document.getElementById('btnFaceRemove');
+  const faceEls = document.querySelectorAll(
+    '#msvg circle[fill="#7a4a2a"], #msvg circle[r="2.2"], #msvg path[stroke="#7a4a2a"]'
+  );
+  faceEls.forEach(el => el.style.display = dataUrl ? 'none' : '');
+  if(dataUrl){ img.setAttribute('href', dataUrl); } else { img.removeAttribute('href'); }
+  img.style.display    = dataUrl ? '' : 'none';
+  border.style.display = dataUrl ? '' : 'none';
+  removeBtn.style.display = dataUrl ? '' : 'none';
+  document.getElementById('btnFaceUpload').textContent = dataUrl ? '📷 顔写真を変更' : '📷 顔写真をセット';
+}
+
+function loadFacePhoto(){
+  const saved = localStorage.getItem('bathT_face');
+  if(saved) applyFacePhoto(saved);
+}
+
+function openFacePicker(){
+  document.getElementById('faceInput').click();
+}
+
+document.getElementById('faceInput').addEventListener('change', e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev=>{
+    const dataUrl = ev.target.result;
+    localStorage.setItem('bathT_face', dataUrl);
+    applyFacePhoto(dataUrl);
+  };
+  reader.readAsDataURL(file);
+  e.target.value=''; // reset so same file can be re-selected
+});
+
+document.getElementById('btnFaceUpload').addEventListener('click', openFacePicker);
+document.getElementById('faceClickArea').addEventListener('click', openFacePicker);
+document.getElementById('faceClickArea').addEventListener('mouseenter', ()=>{
+  document.getElementById('cameraHint').style.opacity='1';
+});
+document.getElementById('faceClickArea').addEventListener('mouseleave', ()=>{
+  document.getElementById('cameraHint').style.opacity='0';
+});
+document.getElementById('btnFaceRemove').addEventListener('click', ()=>{
+  localStorage.removeItem('bathT_face');
+  applyFacePhoto(null);
+});
+
+/* ═══════════════════════════════════════
    INIT
 ═══════════════════════════════════════ */
 load();
@@ -642,6 +741,7 @@ makeBubbles();
 renderCal();
 updateMushroom();
 updateStats();
+loadFacePhoto();
 </script>
 </body>
 </html>
